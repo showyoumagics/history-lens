@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "History Lens",
+  "version": "0.1.0",
+  "description": "Local-first browser history explorer.",
+  "permissions": ["history", "storage"],
+  "action": {
+    "default_popup": "popup.html"
+  },
+  "options_page": "dashboard.html"
+}

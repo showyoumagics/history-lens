@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>History Lens</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body class="dashboard">
+    <section class="timeNav">
+      <div class="dayNavRow">
+        <div id="rangeModePicker" class="rangeModePicker" aria-label="Time range">
+          <button type="button" data-mode="day">Day</button>
+          <button type="button" data-mode="week">Week</button>
+          <button type="button" data-mode="month">Month</button>
+        </div>
+        <div id="dayStrip" class="dayStrip"></div>
+      </div>
+    </section>
+
+    <section class="searchSection">
+      <div class="searchShell">
+        <input
+          id="historySearch"
+          class="searchInput"
+          type="search"
+          autocomplete="off"
+          spellcheck="false"
+          placeholder="Title, URL, or domain"
+        />
+        <button id="clearSearch" class="clearSearchButton" type="button">
+          Clear
+        </button>
+      </div>
+    </section>
+
+    <main class="tables">
+      <section id="domainList" class="domainList"></section>
+    </main>
+
+    <script src="shared.js"></script>
+    <script src="dashboard.js"></script>
+  </body>
+</html>

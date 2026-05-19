@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>History Lens</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body class="popup">
+    <header class="toolbar">
+      <div>
+        <h1>History Lens</h1>
+        <p id="summary">Loading local history...</p>
+      </div>
+      <button id="openDashboard" class="iconButton" title="Open dashboard">
+        ↗
+      </button>
+    </header>
+
+    <section>
+      <div class="dayNavRow">
+        <div id="dayStrip" class="dayStrip"></div>
+      </div>
+    </section>
+
+    <main>
+      <section>
+        <ol id="rankList" class="rankList"></ol>
+      </section>
+    </main>
+
+    <script src="shared.js"></script>
+    <script src="popup.js"></script>
+  </body>
+</html>
