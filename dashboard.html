@@ -7,6 +7,16 @@
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body class="dashboard">
+    <header class="pageHeader">
+      <div>
+        <h1>History Lens</h1>
+        <p id="pageSummary">Local-first history explorer</p>
+      </div>
+      <button id="openSettings" class="iconButton" type="button" title="Settings">
+        ⚙
+      </button>
+    </header>
+
     <section class="timeNav">
       <div class="dayNavRow">
         <div id="rangeModePicker" class="rangeModePicker" aria-label="Time range">
@@ -31,13 +41,120 @@
         <button id="clearSearch" class="clearSearchButton" type="button">
           Clear
         </button>
+        <button id="askGrokButton" class="askGrokButton" type="button">
+          Ask Grok
+        </button>
       </div>
+      <p class="searchHint">
+        Keyword search stays local. Ask Grok is optional and only runs after you
+        confirm what leaves the browser.
+      </p>
+    </section>
+
+    <section id="askPanel" class="askPanel" hidden>
+      <div class="askPanelHeader">
+        <div>
+          <h2>Ask your history</h2>
+          <p id="askStatus">Describe what you remember. Grok ranks pages from the selected range.</p>
+        </div>
+        <button id="clearAskResults" class="clearSearchButton" type="button" hidden>
+          Clear ask
+        </button>
+      </div>
+      <label class="askLabel" for="askQuery">
+        Natural-language question
+        <textarea
+          id="askQuery"
+          class="askInput"
+          rows="2"
+          maxlength="500"
+          placeholder="that Rust article I read last week"
+        ></textarea>
+      </label>
+      <div id="askResultMeta" class="askResultMeta" hidden></div>
+      <div id="askResultList" class="askResultList" hidden></div>
     </section>
 
     <main class="tables">
       <section id="domainList" class="domainList"></section>
     </main>
 
+    <dialog id="settingsDialog" class="settingsDialog">
+      <form method="dialog" id="settingsForm" class="settingsForm">
+        <div class="settingsHeader">
+          <div>
+            <h2>Grok settings</h2>
+            <p>Disabled until you add your own xAI API key. Stored only in chrome.storage.local.</p>
+          </div>
+          <button value="cancel" class="clearSearchButton" type="submit">Close</button>
+        </div>
+
+        <label class="settingsField">
+          <span>xAI API key</span>
+          <input
+            id="grokApiKeyInput"
+            type="password"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="xai-..."
+          />
+        </label>
+
+        <label class="settingsField">
+          <span>Model id</span>
+          <input
+            id="grokModelInput"
+            type="text"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="grok-4.7"
+          />
+        </label>
+
+        <div class="privacyBox">
+          <strong>Privacy</strong>
+          <p>
+            History Lens is local-first. Ask Grok is opt-in. When you confirm a
+            request, only page titles, URLs, domains, visit counts, and last-visited
+            timestamps from the selected time range are sent to
+            <code>https://api.x.ai</code>. Page content, cookies, and DOM are never sent.
+          </p>
+          <p>
+            Get a key at
+            <a href="https://console.x.ai/" target="_blank" rel="noreferrer">console.x.ai</a>.
+          </p>
+        </div>
+
+        <div class="settingsActions">
+          <button id="clearGrokKey" class="clearSearchButton" type="button">
+            Clear key
+          </button>
+          <button id="saveGrokSettings" class="askGrokButton" type="button">
+            Save
+          </button>
+        </div>
+        <p id="settingsStatus" class="settingsStatus" role="status"></p>
+      </form>
+    </dialog>
+
+    <dialog id="confirmDialog" class="confirmDialog">
+      <form method="dialog" class="confirmForm">
+        <h2>Send history metadata to Grok?</h2>
+        <p id="confirmSummary"></p>
+        <ul id="confirmDetails" class="confirmDetails"></ul>
+        <p class="confirmNote">
+          This uses your xAI API key. Nothing is sent until you confirm.
+        </p>
+        <div class="settingsActions">
+          <button value="cancel" class="clearSearchButton" type="submit">Cancel</button>
+          <button id="confirmSend" value="default" class="askGrokButton" type="submit">
+            Send to Grok
+          </button>
+        </div>
+      </form>
+    </dialog>
+
+    <script src="grok.js"></script>
     <script src="shared.js"></script>
     <script src="dashboard.js"></script>
   </body>

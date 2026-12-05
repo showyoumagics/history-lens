@@ -3,8 +3,33 @@ const rangeModePicker = document.querySelector("#rangeModePicker");
 const domainList = document.querySelector("#domainList");
 const historySearch = document.querySelector("#historySearch");
 const clearSearch = document.querySelector("#clearSearch");
+const pageSummary = document.querySelector("#pageSummary");
+const openSettings = document.querySelector("#openSettings");
+const settingsDialog = document.querySelector("#settingsDialog");
+const grokApiKeyInput = document.querySelector("#grokApiKeyInput");
+const grokModelInput = document.querySelector("#grokModelInput");
+const saveGrokSettingsButton = document.querySelector("#saveGrokSettings");
+const clearGrokKeyButton = document.querySelector("#clearGrokKey");
+const settingsStatus = document.querySelector("#settingsStatus");
+const askGrokButton = document.querySelector("#askGrokButton");
+const askPanel = document.querySelector("#askPanel");
+const askQuery = document.querySelector("#askQuery");
+const askStatus = document.querySelector("#askStatus");
+const askResultMeta = document.querySelector("#askResultMeta");
+const askResultList = document.querySelector("#askResultList");
+const clearAskResults = document.querySelector("#clearAskResults");
+const confirmDialog = document.querySelector("#confirmDialog");
+const confirmSummary = document.querySelector("#confirmSummary");
+const confirmDetails = document.querySelector("#confirmDetails");
+
 let currentSettings = null;
+let grokSettings = null;
+let lastReport = null;
 let lastReportDomains = [];
+let askSourceUrls = [];
+let askMatches = null;
+let pendingAsk = null;
+let askInFlight = false;
 const expandedDomains = new Set();
 let loadedPeriodCount = PERIOD_OPTION_COUNT;
 let searchDebounceId = null;
@@ -22,6 +47,7 @@ function renderRangeModePicker(settings) {
       }
       loadedPeriodCount = PERIOD_OPTION_COUNT;
       expandedDomains.clear();
+      clearAskView();
       await applySettings({
         rangeMode: button.dataset.mode,
         periodOffset: 0,
@@ -90,6 +116,7 @@ function renderPeriodStrip(settings) {
         return;
       }
       expandedDomains.clear();
+      clearAskView();
       await applySettings({
         periodOffset: option.periodOffset,
         periodEndOffset: option.periodOffset,
@@ -183,6 +210,7 @@ async function finishRangeDrag(event) {
   }
 
   expandedDomains.clear();
+  clearAskView();
   await applySettings({
     periodOffset: finishedRange.anchorOffset,
     periodEndOffset: finishedRange.currentOffset,
@@ -302,7 +330,7 @@ function createNestedUrlList(domain) {
   return wrapper;
 }
 
-function createUrlRow(page) {
+function createUrlRow(page, options = {}) {
   const row = document.createElement("div");
   row.className = "urlRow";
 
@@ -329,11 +357,22 @@ function createUrlRow(page) {
   href.textContent = page.url;
   main.append(href);
 
+  if (options.showReason && page.grokReason) {
+    const reason = document.createElement("div");
+    reason.className = "askReason";
+    reason.textContent = page.grokReason;
+    main.append(reason);
+  }
+
   const meta = document.createElement("div");
   meta.className = "urlStats";
+  const scoreText =
+    typeof page.grokScore === "number"
+      ? ` · Match ${Math.round(page.grokScore * 100)}%`
+      : "";
   meta.textContent = `Visit count ${page.rangeVisits} · Last visited ${formatDateTime(
     page.lastVisitTime
-  )}`;
+  )}${scoreText}`;
 
   row.append(icon, main, meta);
   return row;
@@ -372,6 +411,52 @@ function renderDomains(domains) {
   }
 }
 
+function updatePageSummary(report) {
+  if (!report) {
+    pageSummary.textContent = "Local-first history explorer";
+    return;
+  }
+  const keyHint = grokSettings?.hasApiKey
+    ? "Ask Grok ready"
+    : "Ask Grok disabled until you add an API key";
+  pageSummary.textContent = `${getRangeLabel(report)} · Visit count ${report.scannedVisits} · Page count ${report.scannedPages} · ${keyHint}`;
+}
+
+function clearAskView() {
+  askMatches = null;
+  askSourceUrls = [];
+  askResultMeta.hidden = true;
+  askResultList.hidden = true;
+  askResultMeta.textContent = "";
+  askResultList.textContent = "";
+  clearAskResults.hidden = true;
+  askStatus.textContent = grokSettings?.hasApiKey
+    ? "Describe what you remember. Grok ranks pages from the selected range."
+    : "Describe what you remember. Add an xAI API key in Settings to enable Ask Grok.";
+  askPanel.hidden = true;
+}
+
+function renderAskResults(interpretation, rankedPages) {
+  askPanel.hidden = false;
+  clearAskResults.hidden = false;
+  askResultMeta.hidden = false;
+  askResultList.hidden = false;
+  askResultMeta.textContent = interpretation;
+  askResultList.textContent = "";
+
+  if (!rankedPages.length) {
+    const empty = document.createElement("div");
+    empty.className = "empty";
+    empty.textContent = "Grok did not match any pages in this range.";
+    askResultList.append(empty);
+    return;
+  }
+
+  for (const page of rankedPages) {
+    askResultList.append(createUrlRow(page, { showReason: true }));
+  }
+}
+
 async function readControlSettings() {
   return {
     rangeMode: currentSettings?.rangeMode || "day",
@@ -392,11 +477,162 @@ async function refresh() {
     dayOffset: settings.periodOffset
   });
   currentSettings = await getSettings();
+  grokSettings = await getGrokSettings();
   renderRangeModePicker(currentSettings);
   renderPeriodStrip(currentSettings);
   const report = await loadHistoryFrequency(settings);
+  lastReport = report;
   lastReportDomains = report.domains;
+  updatePageSummary(report);
   renderDomains(report.domains);
+  syncAskButtonState();
+}
+
+function syncAskButtonState() {
+  askGrokButton.disabled = askInFlight;
+  askGrokButton.textContent = askInFlight ? "Asking..." : "Ask Grok";
+}
+
+async function openSettingsDialog() {
+  grokSettings = await getGrokSettings();
+  grokApiKeyInput.value = grokSettings.grokApiKey || "";
+  grokModelInput.value = grokSettings.grokModel || HistoryLensGrok.DEFAULT_GROK_MODEL;
+  settingsStatus.textContent = grokSettings.hasApiKey
+    ? "API key saved locally. Ask Grok stays opt-in per request."
+    : "No API key saved. Ask Grok stays disabled.";
+  if (typeof settingsDialog.showModal === "function") {
+    settingsDialog.showModal();
+  } else {
+    settingsDialog.setAttribute("open", "open");
+  }
+}
+
+async function persistGrokSettingsFromForm({ clearKey = false } = {}) {
+  const next = await saveGrokSettings({
+    grokApiKey: clearKey ? "" : grokApiKeyInput.value,
+    grokModel: grokModelInput.value
+  });
+  grokSettings = next;
+  if (clearKey) {
+    grokApiKeyInput.value = "";
+  }
+  grokModelInput.value = next.grokModel;
+  settingsStatus.textContent = next.hasApiKey
+    ? "Saved. Your key stays in chrome.storage.local on this device."
+    : "Cleared. Ask Grok is disabled until you add a key.";
+  if (!askMatches) {
+    askStatus.textContent = next.hasApiKey
+      ? "Describe what you remember. Grok ranks pages from the selected range."
+      : "Add your xAI API key in Settings to enable Ask Grok.";
+  }
+  updatePageSummary(lastReport);
+  syncAskButtonState();
+}
+
+function showConfirmDialog(candidates, query, rangeLabel) {
+  const summary = HistoryLensGrok.describePayload(candidates);
+  pendingAsk = { candidates, query, rangeLabel };
+  confirmSummary.textContent = `Send ${summary.pageCount} page records (${summary.domainCount} domains) from “${rangeLabel}” to api.x.ai for: “${query}”.`;
+  confirmDetails.textContent = "";
+  for (const field of summary.fields) {
+    const item = document.createElement("li");
+    item.textContent = `Includes ${field}`;
+    confirmDetails.append(item);
+  }
+  for (const field of summary.neverSent) {
+    const item = document.createElement("li");
+    item.textContent = `Never sends ${field}`;
+    confirmDetails.append(item);
+  }
+
+  if (typeof confirmDialog.showModal === "function") {
+    confirmDialog.showModal();
+  } else {
+    confirmDialog.setAttribute("open", "open");
+  }
+}
+
+async function runAskAfterConfirm() {
+  if (!pendingAsk || askInFlight) {
+    return;
+  }
+
+  const { candidates, query, rangeLabel } = pendingAsk;
+  pendingAsk = null;
+  askInFlight = true;
+  syncAskButtonState();
+  askPanel.hidden = false;
+  askStatus.textContent = "Asking Grok…";
+  askResultMeta.hidden = true;
+  askResultList.hidden = true;
+
+  try {
+    const result = await HistoryLensGrok.askHistory({
+      apiKey: grokSettings.grokApiKey,
+      model: grokSettings.grokModel,
+      query,
+      candidates,
+      rangeLabel
+    });
+    const rankedPages = HistoryLensGrok.rankUrlsByMatches(
+      askSourceUrls,
+      result.matches
+    );
+    askMatches = rankedPages;
+    askStatus.textContent = `Grok ranked ${rankedPages.length} match${rankedPages.length === 1 ? "" : "es"} in ${rangeLabel}.`;
+    renderAskResults(result.interpretation, rankedPages);
+  } catch (error) {
+    askStatus.textContent = error.message || "Ask Grok failed.";
+    askResultMeta.hidden = true;
+    askResultList.hidden = true;
+    clearAskResults.hidden = false;
+  } finally {
+    askInFlight = false;
+    syncAskButtonState();
+  }
+}
+
+async function loadAskCandidates() {
+  const settings = await readControlSettings();
+  // Ask Grok always uses the selected time range, not the keyword search filter.
+  const report = await loadHistoryFrequency({
+    rangeMode: settings.rangeMode,
+    periodOffset: settings.periodOffset,
+    periodEndOffset: settings.periodEndOffset,
+    dayOffset: settings.dayOffset,
+    searchText: ""
+  });
+  return report;
+}
+
+async function handleAskGrok() {
+  askPanel.hidden = false;
+  const query = askQuery.value.trim() || historySearch.value.trim();
+  if (!query) {
+    askQuery.focus();
+    askStatus.textContent = "Type what you remember, then click Ask Grok.";
+    return;
+  }
+
+  askQuery.value = query;
+  grokSettings = await getGrokSettings();
+  if (!grokSettings.hasApiKey) {
+    askStatus.textContent = "Add your xAI API key in Settings to enable Ask Grok.";
+    await openSettingsDialog();
+    return;
+  }
+
+  askStatus.textContent = "Preparing history metadata from the selected range…";
+  const askReport = await loadAskCandidates();
+  if (!askReport.urls.length) {
+    askStatus.textContent = "No history entries in this range to ask about.";
+    return;
+  }
+
+  askSourceUrls = askReport.urls;
+  const candidates = HistoryLensGrok.buildCandidatePayload(askSourceUrls);
+  const rangeLabel = getRangeLabel(askReport);
+  showConfirmDialog(candidates, query, rangeLabel);
 }
 
 dayStrip.addEventListener("scroll", () => {
@@ -428,6 +664,7 @@ historySearch.addEventListener("input", () => {
   window.clearTimeout(searchDebounceId);
   searchDebounceId = window.setTimeout(() => {
     expandedDomains.clear();
+    clearAskView();
     refresh();
   }, 260);
 });
@@ -436,13 +673,61 @@ clearSearch.addEventListener("click", () => {
   historySearch.value = "";
   clearSearch.hidden = true;
   expandedDomains.clear();
+  clearAskView();
   refresh();
+});
+
+openSettings.addEventListener("click", () => {
+  openSettingsDialog().catch((error) => {
+    settingsStatus.textContent = error.message;
+  });
+});
+
+saveGrokSettingsButton.addEventListener("click", () => {
+  persistGrokSettingsFromForm().catch((error) => {
+    settingsStatus.textContent = error.message;
+  });
+});
+
+clearGrokKeyButton.addEventListener("click", () => {
+  persistGrokSettingsFromForm({ clearKey: true }).catch((error) => {
+    settingsStatus.textContent = error.message;
+  });
+});
+
+askGrokButton.addEventListener("click", () => {
+  handleAskGrok().catch((error) => {
+    askStatus.textContent = error.message;
+    askPanel.hidden = false;
+  });
+});
+
+clearAskResults.addEventListener("click", () => {
+  askQuery.value = "";
+  clearAskView();
+});
+
+confirmDialog.addEventListener("close", () => {
+  if (confirmDialog.returnValue === "default") {
+    runAskAfterConfirm().catch((error) => {
+      askStatus.textContent = error.message;
+      askPanel.hidden = false;
+      askInFlight = false;
+      syncAskButtonState();
+    });
+  } else {
+    pendingAsk = null;
+    askStatus.textContent = "Ask canceled. Nothing was sent.";
+    askPanel.hidden = false;
+  }
 });
 
 async function init() {
   const settings = await getSettings();
   currentSettings = settings;
+  grokSettings = await getGrokSettings();
   clearSearch.hidden = true;
+  clearAskView();
   renderRangeModePicker(settings);
   renderPeriodStrip(settings);
   await refresh();
