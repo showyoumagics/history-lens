@@ -1,10 +1,18 @@
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 const RANGE_MODES = ["day", "week", "month"];
+const DEFAULT_GROK_MODEL =
+  typeof HistoryLensGrok !== "undefined"
+    ? HistoryLensGrok.DEFAULT_GROK_MODEL
+    : "grok-4.7";
 const DEFAULT_SETTINGS = {
   rangeMode: "day",
   periodOffset: 0,
   periodEndOffset: 0,
   dayOffset: 0
+};
+const DEFAULT_GROK_SETTINGS = {
+  grokApiKey: "",
+  grokModel: DEFAULT_GROK_MODEL
 };
 
 const DAY_OPTION_COUNT = 30;
@@ -70,6 +78,42 @@ async function saveSettings(settings) {
     normalized.periodEndOffset = Number(normalized.periodOffset);
   }
   await chromeCall(chrome.storage.local, "set", normalized);
+}
+
+async function getGrokSettings() {
+  const stored = await chromeCall(
+    chrome.storage.local,
+    "get",
+    DEFAULT_GROK_SETTINGS
+  );
+  const grokApiKey = typeof stored.grokApiKey === "string" ? stored.grokApiKey : "";
+  const grokModel =
+    typeof HistoryLensGrok !== "undefined"
+      ? HistoryLensGrok.normalizeModelId(stored.grokModel)
+      : String(stored.grokModel || DEFAULT_GROK_MODEL).trim() || DEFAULT_GROK_MODEL;
+  return {
+    grokApiKey,
+    grokModel,
+    hasApiKey: Boolean(grokApiKey.trim())
+  };
+}
+
+async function saveGrokSettings(settings) {
+  const grokApiKey =
+    typeof settings.grokApiKey === "string" ? settings.grokApiKey.trim() : "";
+  const grokModel =
+    typeof HistoryLensGrok !== "undefined"
+      ? HistoryLensGrok.normalizeModelId(settings.grokModel)
+      : String(settings.grokModel || DEFAULT_GROK_MODEL).trim() || DEFAULT_GROK_MODEL;
+  await chromeCall(chrome.storage.local, "set", {
+    grokApiKey,
+    grokModel
+  });
+  return {
+    grokApiKey,
+    grokModel,
+    hasApiKey: Boolean(grokApiKey)
+  };
 }
 
 function getDayStart(dayOffset) {

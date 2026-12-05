@@ -1,9 +1,10 @@
 {
   "manifest_version": 3,
   "name": "History Lens",
-  "version": "0.1.0",
-  "description": "Local-first browser history explorer.",
+  "version": "0.2.0",
+  "description": "Local-first browser history explorer with optional Grok Ask.",
   "permissions": ["history", "storage"],
+  "host_permissions": ["https://api.x.ai/*"],
   "action": {
     "default_popup": "popup.html"
   },
